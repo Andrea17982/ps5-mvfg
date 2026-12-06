@@ -1346,7 +1346,11 @@ void main()
      * 13.60, 17-75 render px of motion between the two real frames): gross errors (> 48) 0.93 -> 0.56 % and dark
      * dots 0.108 -> 0.039 % on the worst set, lower on all four. Kept as it was without the masks. (The rule below -
      * both samples disagree, the place did not - stays: off, it lost on one set.) */
-    const bool still_rules = MVFG_STILL_RULES != 0 && !exact;
+    /* idarius (review of this change, 47 replay sets): on the near ground at speed the same guess also repairs the
+     * player's car shadow (lighting that stays on the screen while the road runs under it) - without it sunlit road was
+     * drawn inside the shadow. Kept there: lower 3/5 of the screen, under 40 m, over 48 px a frame. */
+    const bool nearfast = p.y > int(OH) * 2 / 5 && length(m) > 48.0 && (hole || metres(v.z) < 40.0) && !nearhud;
+    const bool still_rules = MVFG_STILL_RULES != 0 && (!exact || nearfast);
     if (still_rules && du < 3.0 && length(m) > 2.0 && !passing)
         o = (a0 + b0) * 0.5;
     /* overlays the game's vectors do not describe (the minimap's moving map, owner 2026-11-28; HUD markers): where
