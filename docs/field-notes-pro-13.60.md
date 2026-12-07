@@ -65,26 +65,43 @@ All with 120 Hz, the 40 LOCK, the PS5 preset and Motion blur off. REAL is the ga
 - **With generation off** (same size, same drive): the shadows were clean.
 - **My reading:** a shadow on the ground carries the ground's motion vector, while it really moves with whatever casts it. With REAL under 40, the spacing between real frames is uneven, so the error is larger and lasts longer on screen.
 
-## 6. The sky still flickers a little at speed, even without frame generation
+## 6. The sky still changes brightness at speed, even without frame generation
 
-- **Seen:** with generation off and REAL at a stable 40, the sky still flickered slightly at high speed.
-- **So:** at least part of it comes from the game (or from one of the picture patches), not from frame generation. This may be related to #203.
-- **Not isolated yet:** I have not tested the sky fix and the clean picture patch one at a time. I'll add the result here.
+- **Seen:** with generation off and REAL at a stable 40, the sky's brightness still rose and fell while driving fast. The player described it as clouds going too grey, then too white.
+- **Ruled out, one launch at a time:**
+  - the sky and side darkening fix (`patch-skyfix-off`);
+  - the clean picture patch (`patch-clean-off`);
+  - the game's local exposure: timecycle `0x329` `postfx_local_exposure_enabled` written to 0 every frame in both live arrays (indexes from ZiZc3/VI-Patch#42);
+  - the PS5 preset and motion blur.
+- **At 30 fps on 60 Hz** it was still there, only milder.
+- **Measured:**
+  - Setup: a 30 s PS5 capture (HDR, about 60 fps) driving fast on a highway. I took the 90th percentile of the top 40 % of each frame, since clouds and sky are the brightest things up there.
+  - It drifts by 50-80 PQ code values over 1-3 s, and follows the scene: it goes up when trees or buildings fill the view.
+  - That looks like the game's normal eye adaptation, not a patch.
+  - The one sudden jump in the capture (576 -> 693) was a camera cut to a crash cinematic, not exposure.
+- **Not done:** a comparison with the game with no mod at all. The adaptation's speed and range are probably in the visual settings table VI-Patch#42 mentions (common.rpf) or in `postfx_exposure_min` / `_max` (`0x31c` / `0x31d`). I didn't try them.
 
 ## 7. A stable 40 without frame generation (re: #205)
 
-What the player ended up preferring, using only switches V0.9 already reads:
+What the player ended up keeping, on V0.9 with two additions:
 
-- `gens0` (no generated frames), `patch-120hz`, `patch-fps-40`
-- `patch-pssr-35-off`, `profile-perf` (1984x1116)
+- Switches V0.9 already reads:
+  - `gens0` (no generated frames), `patch-120hz`, `patch-fps-40`, `antilag`;
+  - `patch-pssr-35-off`, `profile-perf` (1984x1116), with the PS5 preset kept (the V0.9 default on a Pro with PSSR);
+  - `patch-pssr-lodbias` switched on by hand. With 35 % off it is not on by default, and it removes most foliage shimmer at this size (as #228 found at 50 %);
+  - `patch-noblur`, `patch-skipintro`, `patch-clean`, `patch-skyfix` (VI-Patch's No Dark Edges).
+- **Pro lighting from #228**, as a built-in patch: GI High, shadow alpha High, a 4096 sun shadow map and soft filter 12, written at the settings hook (XML 0x04373dba, code at 0x093694c0, esp1esp1's bytes). All sites matched and applied, with no crash across many launches.
 
 With these, on this Pro:
-- REAL holds 40 at 120 Hz, three refreshes per frame, so the pacing is even;
-- the shadows are clean;
-- the skin and cloth marks are small;
-- the game's own flip is used straight from its buffer (Mode OFF's direct flip), so no copy is added.
+- REAL holds 40 at 120 Hz, three refreshes per frame, so the pacing is even. The player called it rock solid over several hours.
+- Over a long city and highway session, Anti-Lag's counters showed the GPU was the limit in 147 of 25,317 frames (0.6 %). Every other frame waited on the 40 lock, and the average pre-input sleep was about 9.5 ms.
+- The shadows are clean, and the skin and cloth marks are small.
+- The game's own flip is used straight from its buffer (Mode OFF's direct flip), so no copy is added.
+- **Full Pro preset** (`patch-ps5-preset-off`) at 1984x1116 ran at 36-40. Holding 40 with it would mean a lower render size. With #228's lighting, the PS5 preset at 1984x1116 was the better trade on this console.
 
 The player found it more playable than 40 -> 120 at any size we tried.
+
+**What would make it lighter:** with generation off, the module still takes the `gpumem` patch (1 GiB less for the game), the flip-hook pool, four extra display buffers and the MOTION pipelines. Mode OFF could skip all of that. Then only the 120 Hz output, the 40 lock and Anti-Lag would still need the module.
 
 ## 8. Console crashes
 
@@ -95,6 +112,10 @@ The player found it more playable than 40 -> 120 at any size we tried.
   - The new launcher's `ps5-fg-auto.txt` was truncated to 0 bytes, so it crashed before its first log line. The new payload never ran (no new `ps5-fg-loader.txt`).
   - After a reboot, sending the same launcher to a clean console worked.
   - I only saw this once. Until it is understood, I reboot before switching between two launcher builds.
+- **The game closed right after the module started, once (V0.9, Mode OFF, Anti-Lag on).**
+  - The crash dump showed SIGSEGV (access error) at `0xa7eb368`, which is `ES_GOT_WRITE`.
+  - The menu's pad hook and the early snapshot's PSSR hooks make the same GOT page writable and read-only from two threads.
+  - Fixed with one lock around those writes: #236. No crash since, across all the later launches.
 - **For tests:** Remote Play forces 60 Hz SDR output, so frame-rate and pacing results taken through Remote Play don't apply to a 120 Hz TV.
 
 ## Thanks
