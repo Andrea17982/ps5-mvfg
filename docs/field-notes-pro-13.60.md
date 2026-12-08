@@ -80,6 +80,7 @@ All with 120 Hz, the 40 LOCK, the PS5 preset and Motion blur off. REAL is the ga
   - That looks like the game's normal eye adaptation, not a patch.
   - The one sudden jump in the capture (576 -> 693) was a camera cut to a crash cinematic, not exposure.
 - **Not done:** a comparison with the game with no mod at all. The adaptation's speed and range are probably in the visual settings table VI-Patch#42 mentions (common.rpf) or in `postfx_exposure_min` / `_max` (`0x31c` / `0x31d`). I didn't try them.
+- **Update (section 9):** with PSSR off and the game's own TAA, the player saw no sky pulsing at speed, by day. So PSSR is the likely cause, not eye adaptation.
 
 ## 7. A stable 40 without frame generation (re: #205)
 
@@ -117,6 +118,38 @@ The player found it more playable than 40 -> 120 at any size we tried.
   - The menu's pad hook and the early snapshot's PSSR hooks make the same GOT page writable and read-only from two threads.
   - Fixed with one lock around those writes: #236. No crash since, across all the later launches.
 - **For tests:** Remote Play forces 60 Hz SDR output, so frame-rate and pacing results taken through Remote Play don't apply to a 120 Hz TV.
+
+## 9. Later tests without frame generation: sky, a shadow square, LOD and slow motion (2026-12-08)
+
+These came from a small separate payload (no module, no generation): 120 Hz, the 40 lock, Anti-Lag, and the same game patches as section 7. It also had a live command channel, so timecycle values and the render scale could be changed while playing, and memory could be sampled. The game was 01.002.001 on the same Pro. Everything below was seen by the player on a 120 Hz TV and checked in the payload's logs.
+
+**The sky pulsing at speed went away with the game's TAA.**
+- Setup: `pssr-off` plus `ps5-preset-taa` (the same bytes as the built-in patches), render 1984x1116, then 2176x1224.
+- Result: driving fast by day, the player saw no brightness pulsing in the sky. With PSSR (any size) it was there.
+- Cost: none seen. 40 held, with 0 to 2 late frames per 30 s, only in city CPU hitches.
+- At 2304x1296 with TAA, the GPU margin fell to about 8 ms and a frame came late, so 2176x1224 is the size that held.
+
+**With TAA, starting the game at a scale other than 31/60 crashed the first load (2 of 2).**
+- TAA2U::Update (`0x62eadc0`) read 2176x1224 (scale 34/60) from the first frame, and the game closed about 12 s after launch. It did this twice, with and without other changes.
+- Starting at 1984x1116 (31/60) and raising the scale once in game (live, through the same site) worked every time.
+- I don't know whether this applies to the module's render profiles with TAA on a Pro. It may only affect this combination. I'm noting it in case someone sees a crash on load with TAA and a larger profile.
+
+**The "square" of different shadow around the player comes from the game's own shadow cuts.**
+- Seen: a patch of about 1 m² around the player, lit or shadowed differently from the ground 2-3 m away.
+- Measured from the live timecycle array: while playing, the game keeps changing `dir_shadow_use_low_resolution` (`0xc6`, 0.0 to 1.0), `dir_shadow_quality_override` (`0xc4`) and `light_shadow_num_local_cascades` (`0xff`, 2 to 0, for example when driving fast).
+- Fix: write `0xc4` = 0, `0xc6` = 0, `0xff` = 2 and `0x10f..0x111` = 1.0 every frame, which is what the action-mode quality lock (OverkillLabs3) does in code. The player saw the square go away. Cost: about the same as above.
+- The game's names for these indexes were checked by hashing them (joaat) against its own timecycle name table at `0x9e48870`.
+
+**Draw distance at 1.0 makes the world slow down at speed.**
+- Writing the `lod_mult` values (`0x533`, `0x53b`, `0x545`, `0x54b`) to 1.0 every frame (what LOD Lock does) cut the pop-in. But while driving fast, the player felt short moments where "the car brakes and everything around slows down".
+- Measured by sampling the game's timer block 50 times a second (`0xe76ac80`: +0 game time in ms, +4 frame count, +0xc time step in s, +0x10 frame time in ms, +0x14 fps):
+  - with LOD at 1.0: one event in 120 s where the time step fell to 1.1-1.3 ms for about 2 s while frames kept coming at 40/s, so game time ran at about 5 %;
+  - with the game's own LOD, same roads: none in 180 s, game time at 100.0 %. The player said the slow-downs were gone.
+- My reading: the game slows its clock when streaming cannot keep up, and a longer draw distance at speed makes that happen. A late frame alone does not slow the world: the time step follows real time (18-36 ms when a frame is late).
+
+**Anti-Lag:** on this Pro, with 40 held, a 16 ms pre-input sleep was reached and held for 90 s with no late frame. In the city, an occasional CPU hitch makes the controller back off, so the average there was lower.
+
+**One kernel detail:** on 13.60, `kern.proc.pid` returns a 1096-byte `kinfo_proc`, while the SDK's struct is 1088 bytes. A buffer of exactly `sizeof(struct kinfo_proc)` fails (ENOMEM). mvfg's own readers use an 8 KB buffer, so they are not affected.
 
 ## Thanks
 
